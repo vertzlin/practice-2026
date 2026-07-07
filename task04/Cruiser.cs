@@ -25,7 +25,7 @@ public class Cruiser : ISpaceship
 
     public void Fire()
     {
-        // без Console.WriteLine
+        
     }
 
     public int GetPos() => _pos;

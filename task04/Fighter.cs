@@ -25,7 +25,7 @@ public class Fighter : ISpaceship
 
     public void Fire()
     {
-        // без Console.WriteLine
+    
     }
 
     public int GetPos() => _pos;
