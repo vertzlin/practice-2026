@@ -1,0 +1,56 @@
+cat > .gitignore << 'EOF'
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.cache
+*.vs
+*.pidb
+*.log
+*.tmp
+*.tmp_proj
+*.sln.ide
+*.sln.docstates
+*.psess
+*.vsp
+*.vspx
+*.sap
+*.loadtest
+*.testsettings
+*.vsmdi
+*.vmd
+*.slnx
+
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+build/
+bld/
+[Bb]in/
+[Oo]bj/
+
+*.nupkg
+*.snupkg
+packages/
+*.nuspec
+*.nupkg.metadata
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# Visual Studio
+.vs/
+*.swp
+*.swo
+
+# OSX
+.DS_Store
+*.orig
+
+# JetBrains Rider
+.idea/
+*.sln.iml
+EOF
