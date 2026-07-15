@@ -35,11 +35,7 @@ public static class DefiniteIntegral
         double totalSum = 0.0;
 
         // Создаём барьер для синхронизации потоков
-        var barrier = new Barrier(threadsNumber, (barier) =>
-        {
-            // Это действие выполняется после завершения всех потоков
-            // Можно добавить логирование, если нужно
-        });
+        var barrier = new Barrier(threadsNumber);
 
         // Список потоков
         var threads = new List<Thread>();
@@ -133,5 +129,51 @@ public static class DefiniteIntegral
             newValue = oldValue + value;
         }
         while (Interlocked.CompareExchange(ref location, newValue, oldValue) != oldValue);
+    }
+    
+    /// <summary>
+    /// Однопоточное вычисление интеграла (для сравнения с многопоточной версией)
+    /// Не использует потоки вообще — чистый последовательный расчёт
+    /// </summary>
+    public static double SolveSingleThread(
+        double a, 
+        double b, 
+        Func<double, double> function, 
+        double step)
+    {
+        if (step <= 0)
+            throw new ArgumentException("Шаг должен быть положительным", nameof(step));
+        
+        if (a >= b)
+            throw new ArgumentException("Нижняя граница должна быть меньше верхней");
+
+        double sum = 0.0;
+        double x = a;
+        
+        // Первая точка: f(x0) / 2
+        sum += function(x) / 2.0;
+
+        // Промежуточные точки: f(x1) + f(x2) + ... + f(xn-1)
+        while (x < b - step)
+        {
+            x += step;
+            if (x > b) x = b;
+            sum += function(x);
+        }
+
+        // Последняя точка: f(xn) / 2
+        // Проверяем, не добавили ли мы её уже
+        if (Math.Abs(x - b) > 1e-12)
+        {
+            sum += function(b);
+        }
+        else
+        {
+            // Если добавили, убираем лишнюю половину
+            sum -= function(b) / 2.0;
+        }
+
+        sum *= step;
+        return sum;
     }
 }

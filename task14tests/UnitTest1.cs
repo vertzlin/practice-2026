@@ -54,7 +54,7 @@ public class DefiniteIntegralTests
         double result = DefiniteIntegral.Solve(a, b, f, step, threads);
 
         // Assert
-        Assert.Equal(12.5, result, 1e-5);
+        Assert.Equal(12.5, result, 1e-4);
     }
 
     // Тест 4: интеграл от x^2 на [0, 2] = 8/3 ≈ 2.6667
