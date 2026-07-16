@@ -8,14 +8,16 @@ public class ServerThread : IDisposable
 {
     private readonly Thread _thread;
     private readonly BlockingCollection<ICommand> _commandQueue;
+    private readonly IScheduler _scheduler;
     private volatile bool _isRunning;
     private volatile bool _softStopRequested;
     private volatile bool _hardStopRequested;
     private readonly object _lock = new object();
     private bool _disposed;
 
-    public ServerThread()
+    public ServerThread(IScheduler scheduler)
     {
+        _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
         _commandQueue = new BlockingCollection<ICommand>(new ConcurrentQueue<ICommand>());
         _isRunning = true;
         _softStopRequested = false;
@@ -34,7 +36,14 @@ public class ServerThread : IDisposable
         if (!_isRunning || _hardStopRequested || _disposed)
             throw new InvalidOperationException("Поток остановлен, команды не могут быть добавлены");
 
-        _commandQueue.Add(command);
+        if (command is ILongRunningCommand)
+        {
+            _scheduler.Add(command);
+        }
+        else
+        {
+            _commandQueue.Add(command);
+        }
     }
 
     public void RequestSoftStop()
@@ -78,25 +87,37 @@ public class ServerThread : IDisposable
                 break;
             }
 
-            if (_softStopRequested && _commandQueue.Count == 0)
+            if (_softStopRequested && _commandQueue.Count == 0 && !_scheduler.HasCommand())
             {
                 _isRunning = false;
                 break;
             }
 
-            ICommand? command = null;
-            try
+            ICommand command = null;
+
+            if (_scheduler.HasCommand())
             {
-                if (!_commandQueue.TryTake(out command, 100))
-                {
-                    Thread.Sleep(10);
-                    continue;
-                }
+                command = _scheduler.Select();
             }
-            catch (ObjectDisposedException)
+
+            if (command == null)
             {
-                _isRunning = false;
-                break;
+                try
+                {
+                    if (!_commandQueue.TryTake(out command, 50))
+                    {
+                        if (!_scheduler.HasCommand())
+                        {
+                            Thread.Sleep(10);
+                        }
+                        continue;
+                    }
+                }
+                catch (ObjectDisposedException)
+                {
+                    _isRunning = false;
+                    break;
+                }
             }
 
             if (command != null)
@@ -110,9 +131,13 @@ public class ServerThread : IDisposable
                     HandleException(command, ex);
                 }
             }
+
+            if (_scheduler is RoundRobinScheduler rrScheduler)
+            {
+                rrScheduler.RemoveCompleted();
+            }
         }
 
-        // Закрываем очередь только после завершения цикла
         if (!_commandQueue.IsAddingCompleted)
         {
             _commandQueue.CompleteAdding();
@@ -141,6 +166,16 @@ public class ServerThread : IDisposable
             {
                 return 0;
             }
+        }
+    }
+
+    public int SchedulerCount
+    {
+        get
+        {
+            if (_scheduler is RoundRobinScheduler rrScheduler)
+                return rrScheduler.Count;
+            return 0;
         }
     }
 

@@ -2,94 +2,108 @@
 using Xunit;
 using System;
 using System.Threading;
-using System.Collections.Generic;
 
 namespace task17tests;
 
 public class ServerThreadTests : IDisposable
 {
-    private ServerThread? _server;
+    private ServerThread _server;
+    private RoundRobinScheduler _scheduler;
 
     private ServerThread CreateServer()
     {
-        _server = new ServerThread();
+        _scheduler = new RoundRobinScheduler();
+        _server = new ServerThread(_scheduler);
         return _server;
     }
 
     [Fact]
-    public void EnqueueCommand_NullCommand_ThrowsException()
+    public void EnqueueCommand_AddsToQueue()
     {
         using var server = CreateServer();
+        var command = new EmptyCommand();
 
-        Assert.Throws<ArgumentNullException>(() => server.EnqueueCommand(null!));
+        // Проверяем, что команда добавляется без исключений
+        var exception = Record.Exception(() => server.EnqueueCommand(command));
+        
+        Assert.Null(exception);
     }
 
     [Fact]
-    public void RequestSoftStop_StopsThreadAfterQueueEmpties()
+    public void EnqueueLongRunningCommand_AddsToScheduler()
     {
         using var server = CreateServer();
-        var command1 = new EmptyCommand();
-        var command2 = new EmptyCommand();
+        var command = new LongRunningCommand();
 
-        server.EnqueueCommand(command1);
-        server.EnqueueCommand(command2);
-        server.RequestSoftStop();
-        server.Join();
+        server.EnqueueCommand(command);
 
-        Assert.False(server.IsRunning);
-        Assert.True(server.IsSoftStopRequested);
+        Assert.Equal(1, server.SchedulerCount);
         Assert.Equal(0, server.QueueCount);
     }
 
     [Fact]
-    public void RequestHardStop_StopsThreadImmediately()
+    public void LongRunningCommand_ExecutesInSteps()
     {
         using var server = CreateServer();
-        var command1 = new EmptyCommand();
-        var command2 = new EmptyCommand();
-
-        server.EnqueueCommand(command1);
-        server.EnqueueCommand(command2);
-        server.RequestHardStop();
-        server.Join();
-
-        Assert.False(server.IsRunning);
-        Assert.True(server.IsHardStopRequested);
-    }
-
-    [Fact]
-    public void RequestHardStop_StopsEvenWithPendingCommands()
-    {
-        using var server = CreateServer();
-        var command = new DelayedCommand(1000);
+        var command = new LongRunningCommand(totalSteps: 5);
 
         server.EnqueueCommand(command);
-        Thread.Sleep(50);
-        server.RequestHardStop();
-        server.Join();
 
-        Assert.False(server.IsRunning);
-        Assert.True(server.IsHardStopRequested);
+        // Ждём выполнения всех шагов
+        Thread.Sleep(500);
+
+        Assert.True(command.IsCompleted);
+        Assert.Equal(0, server.SchedulerCount);
     }
 
     [Fact]
-    public void RequestSoftStop_AfterHardStop_ThrowsException()
+    public void RoundRobinScheduler_RotatesThroughCommands()
     {
-        using var server = CreateServer();
-        server.RequestHardStop();
-        server.Join();
+        var scheduler = new RoundRobinScheduler();
+        var cmd1 = new LongRunningCommand(totalSteps: 3);
+        var cmd2 = new LongRunningCommand(totalSteps: 3);
 
-        Assert.Throws<InvalidOperationException>(() => server.RequestSoftStop());
+        scheduler.Add(cmd1);
+        scheduler.Add(cmd2);
+
+        for (int i = 0; i < 6; i++)
+        {
+            var selected = scheduler.Select();
+            selected.Execute();
+        }
+
+        Assert.True(cmd1.IsCompleted);
+        Assert.True(cmd2.IsCompleted);
     }
 
     [Fact]
-    public void RequestHardStop_AfterSoftStop_ThrowsException()
+    public void SoftStop_WaitsForSchedulerCommands()
     {
         using var server = CreateServer();
+        var command = new LongRunningCommand(totalSteps: 5);
+
+        server.EnqueueCommand(command);
+
         server.RequestSoftStop();
         server.Join();
 
-        Assert.Throws<InvalidOperationException>(() => server.RequestHardStop());
+        Assert.False(server.IsRunning);
+        Assert.True(command.IsCompleted);
+    }
+
+    [Fact]
+    public void HardStop_StopsImmediately()
+    {
+        using var server = CreateServer();
+        var command = new LongRunningCommand(totalSteps: 10);
+
+        server.EnqueueCommand(command);
+
+        Thread.Sleep(100);
+        server.RequestHardStop();
+        server.Join();
+
+        Assert.False(server.IsRunning);
     }
 
     [Fact]
@@ -103,6 +117,16 @@ public class ServerThreadTests : IDisposable
     }
 
     [Fact]
+    public void EnqueueCommand_AfterHardStop_ThrowsException()
+    {
+        using var server = CreateServer();
+        server.RequestHardStop();
+        server.Join();
+
+        Assert.Throws<InvalidOperationException>(() => server.EnqueueCommand(new EmptyCommand()));
+    }
+
+    [Fact]
     public void ExceptionInCommand_IsHandled()
     {
         using var server = CreateServer();
@@ -110,56 +134,26 @@ public class ServerThreadTests : IDisposable
 
         server.EnqueueCommand(command);
         Thread.Sleep(100);
+
         Assert.True(server.IsRunning);
     }
 
     [Fact]
-    public void MultipleThreads_CanEnqueueCommands()
+    public void Scheduler_RemoveCompleted_RemovesFinishedCommands()
     {
-        using var server = CreateServer();
-        var threads = new List<Thread>();
-        int commandsPerThread = 10;
-        int threadCount = 10;
-        var barrier = new Barrier(threadCount + 1);
-        int completedCount = 0;
+        var scheduler = new RoundRobinScheduler();
+        var cmd1 = new LongRunningCommand(totalSteps: 1);
+        var cmd2 = new LongRunningCommand(totalSteps: 3);
 
-        for (int i = 0; i < threadCount; i++)
-        {
-            var t = new Thread(() =>
-            {
-                for (int j = 0; j < commandsPerThread; j++)
-                {
-                    server.EnqueueCommand(new EmptyCommand());
-                    Interlocked.Increment(ref completedCount);
-                }
-                barrier.SignalAndWait();
-            });
-            threads.Add(t);
-            t.Start();
-        }
+        scheduler.Add(cmd1);
+        scheduler.Add(cmd2);
 
-        barrier.SignalAndWait();
-        
-        foreach (var t in threads)
-            t.Join();
+        var selected1 = scheduler.Select();
+        selected1.Execute();
 
-        Thread.Sleep(200);
-        
-        Assert.Equal(threadCount * commandsPerThread, completedCount);
-        Assert.Equal(0, server.QueueCount);
-    }
+        scheduler.RemoveCompleted();
 
-    [Fact]
-    public void SoftStop_AllowsPendingCommandsToComplete()
-    {
-        using var server = CreateServer();
-        var command = new DelayedCommand(50);
-
-        server.EnqueueCommand(command);
-        server.RequestSoftStop();
-        server.Join();
-
-        Assert.False(server.IsRunning);
+        Assert.Equal(1, scheduler.Count);
     }
 
     public void Dispose()

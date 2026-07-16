@@ -43,3 +43,36 @@ public class ExceptionCommand : ICommand
         throw new InvalidOperationException(_message);
     }
 }
+
+public class LongRunningCommand : ILongRunningCommand
+{
+    private int _progress;
+    private readonly int _totalSteps;
+    private readonly int _delayPerStep;
+
+    public LongRunningCommand(int totalSteps = 5, int delayPerStep = 50)
+    {
+        _totalSteps = totalSteps;
+        _delayPerStep = delayPerStep;
+        _progress = 0;
+    }
+
+    public bool IsCompleted => _progress >= _totalSteps;
+
+    public void Reset()
+    {
+        _progress = 0;
+    }
+
+    public void Execute()
+    {
+        if (IsCompleted)
+            return;
+
+        _progress++;
+        Thread.Sleep(_delayPerStep);
+    }
+
+    public int Progress => _progress;
+    public int TotalSteps => _totalSteps;
+}
