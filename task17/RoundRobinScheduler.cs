@@ -20,15 +20,29 @@ public class RoundRobinScheduler : IScheduler
     {
         lock (_commands)
         {
+            // Если список пуст, возвращаем null
             if (_commands.Count == 0)
-                return null;
+                return null!;
 
+            // Удаляем завершённые команды
+            _commands.RemoveAll(c => c is ILongRunningCommand longCmd && longCmd.IsCompleted);
+
+            // Если после удаления список пуст
+            if (_commands.Count == 0)
+                return null!;
+
+            // Корректируем индекс, если он вышел за пределы
+            if (_currentIndex >= _commands.Count)
+                _currentIndex = 0;
+
+            // Ищем следующую доступную команду
             int attempts = 0;
             while (attempts < _commands.Count)
             {
                 var cmd = _commands[_currentIndex];
                 _currentIndex = (_currentIndex + 1) % _commands.Count;
 
+                // Если команда завершена (на всякий случай), пропускаем
                 if (cmd is ILongRunningCommand longCmd && longCmd.IsCompleted)
                 {
                     attempts++;
@@ -38,7 +52,7 @@ public class RoundRobinScheduler : IScheduler
                 return cmd;
             }
 
-            return null;
+            return null!;
         }
     }
 

@@ -76,3 +76,37 @@ public class LongRunningCommand : ILongRunningCommand
     public int Progress => _progress;
     public int TotalSteps => _totalSteps;
 }
+
+public class TestCommand : ILongRunningCommand
+{
+    private readonly int _id;
+    private int _counter;
+    private readonly int _maxCalls;
+
+    public TestCommand(int id, int maxCalls = 3)
+    {
+        _id = id;
+        _counter = 0;
+        _maxCalls = maxCalls;
+    }
+
+    public bool IsCompleted => _counter >= _maxCalls;
+    public int TotalSteps => _maxCalls;
+
+    public void Reset()
+    {
+        _counter = 0;
+    }
+
+    public void Execute()
+    {
+        if (IsCompleted)
+            return;
+
+        _counter++;
+        Console.WriteLine($"Поток {_id} вызов {_counter}");
+    }
+
+    public int Counter => _counter;
+    public int Id => _id;
+}

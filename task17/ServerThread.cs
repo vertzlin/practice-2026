@@ -78,72 +78,72 @@ public class ServerThread : IDisposable
     }
 
     private void ProcessCommands()
+{
+    while (!_disposed)
     {
-        while (!_disposed)
+        if (_hardStopRequested)
         {
-            if (_hardStopRequested)
-            {
-                _isRunning = false;
-                break;
-            }
+            _isRunning = false;
+            break;
+        }
 
-            if (_softStopRequested && _commandQueue.Count == 0 && !_scheduler.HasCommand())
-            {
-                _isRunning = false;
-                break;
-            }
+        if (_softStopRequested && _commandQueue.Count == 0 && !_scheduler.HasCommand())
+        {
+            _isRunning = false;
+            break;
+        }
 
-            ICommand command = null;
+        ICommand? command = null;
 
-            if (_scheduler.HasCommand())
-            {
-                command = _scheduler.Select();
-            }
+        if (_scheduler.HasCommand())
+        {
+            command = _scheduler.Select();
+        }
 
-            if (command == null)
+        if (command == null)
+        {
+            try
             {
-                try
+                if (!_commandQueue.TryTake(out command, 50))
                 {
-                    if (!_commandQueue.TryTake(out command, 50))
+                    if (!_scheduler.HasCommand())
                     {
-                        if (!_scheduler.HasCommand())
-                        {
-                            Thread.Sleep(10);
-                        }
-                        continue;
+                        Thread.Sleep(10);
                     }
-                }
-                catch (ObjectDisposedException)
-                {
-                    _isRunning = false;
-                    break;
+                    continue;
                 }
             }
-
-            if (command != null)
+            catch (ObjectDisposedException)
             {
-                try
-                {
-                    command.Execute();
-                }
-                catch (Exception ex)
-                {
-                    HandleException(command, ex);
-                }
-            }
-
-            if (_scheduler is RoundRobinScheduler rrScheduler)
-            {
-                rrScheduler.RemoveCompleted();
+                _isRunning = false;
+                break;
             }
         }
 
-        if (!_commandQueue.IsAddingCompleted)
+        if (command != null)
         {
-            _commandQueue.CompleteAdding();
-            _commandQueue.Dispose();
+            try
+            {
+                command.Execute();
+            }
+            catch (Exception ex)
+            {
+                HandleException(command, ex);
+            }
+        }
+
+        if (_scheduler is RoundRobinScheduler rrScheduler)
+        {
+            rrScheduler.RemoveCompleted();
         }
     }
+
+    if (!_commandQueue.IsAddingCompleted)
+    {
+        _commandQueue.CompleteAdding();
+        _commandQueue.Dispose();
+    }
+}
 
     private void HandleException(ICommand command, Exception exception)
     {
